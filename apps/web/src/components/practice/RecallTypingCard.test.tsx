@@ -221,6 +221,29 @@ describe("RecallTypingCard", () => {
     expect(onDone).toHaveBeenCalledWith("hinted");
   });
 
+  it("after a correct answer the speaker is a button that replays", async () => {
+    await setup();
+    type("behind schedule");
+    enter();
+    const audio = StubAudio.instances[0];
+    const plays = vi.mocked(audio.play).mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Nghe lại phát âm" }));
+    expect(audio.play).toHaveBeenCalledTimes(plays + 1);
+    expect(audio.currentTime).toBe(0);
+  });
+
+  it("after a wrong answer the speaker is a button that replays", async () => {
+    await setup();
+    type("nope");
+    enter();
+    expect(screen.getByText("Đáp án")).toBeTruthy();
+    const audio = StubAudio.instances[0];
+    const plays = vi.mocked(audio.play).mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Nghe lại phát âm" }));
+    expect(audio.play).toHaveBeenCalledTimes(plays + 1);
+    expect(audio.currentTime).toBe(0);
+  });
+
   it("typed letters fill the pattern", async () => {
     await setup();
     type("beh");

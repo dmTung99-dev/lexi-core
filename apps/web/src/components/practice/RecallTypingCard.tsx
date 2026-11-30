@@ -161,7 +161,16 @@ export function RecallTypingCard({ record, onDone }: RecallTypingCardProps) {
         <div className="recall-reveal recall-reveal-ok">
           <span className="recall-answer-word">{record.headword}</span>
           {record.ipa && <span className="recall-answer-ipa">{record.ipa}</span>}
-          <SpeakerIcon />
+          <button
+            type="button"
+            className="recall-replay"
+            aria-label="Nghe lại phát âm"
+            disabled={!canReplay}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={handleTab}
+          >
+            <SpeakerIcon />
+          </button>
         </div>
       ) : showAnswer ? (
         <div className="recall-answer">
@@ -169,7 +178,16 @@ export function RecallTypingCard({ record, onDone }: RecallTypingCardProps) {
           <div className="recall-reveal">
             <span className="recall-answer-word">{record.headword}</span>
             {record.ipa && <span className="recall-answer-ipa">{record.ipa}</span>}
-            <SpeakerIcon />
+            <button
+                type="button"
+                className="recall-replay"
+                aria-label="Nghe lại phát âm"
+                disabled={!canReplay}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={handleTab}
+              >
+                <SpeakerIcon />
+              </button>
           </div>
         </div>
       ) : (

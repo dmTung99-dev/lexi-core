@@ -1363,6 +1363,24 @@ button.btn-primary:disabled {
   flex-shrink: 0;
 }
 
+.recall-replay {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.recall-replay:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
 .recall-field {
   display: flex;
   flex-direction: column;
