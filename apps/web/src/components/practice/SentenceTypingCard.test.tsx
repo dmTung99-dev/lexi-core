@@ -112,6 +112,37 @@ describe("SentenceTypingCard", () => {
     ).toBeNull();
   });
 
+  it("Alt+S opens the next hint step and never types a character", async () => {
+    await setup(makeItem(2));
+    type("The project");
+    const ev = new KeyboardEvent("keydown", { key: "ß", code: "KeyS", altKey: true, bubbles: true, cancelable: true });
+    act(() => {
+      box().dispatchEvent(ev);
+    });
+    await flush();
+    expect(ev.defaultPrevented).toBe(true);
+    expect(box().value).toBe("The project");
+    expect(screen.getByText(/Gợi ý 1\/2 · Từ vựng/)).toBeTruthy();
+    fireEvent.keyDown(box(), { key: "ß", code: "KeyS", altKey: true });
+    await flush();
+    expect(screen.getByText(/Gợi ý 2\/2 · Cách chia/)).toBeTruthy();
+    // All steps open: Alt+S does nothing more.
+    fireEvent.keyDown(box(), { key: "ß", code: "KeyS", altKey: true });
+    await flush();
+    expect(screen.getByText(/Gợi ý 2\/2 · Cách chia/)).toBeTruthy();
+    expect(screen.getByText(/Alt\+S: Gợi ý/)).toBeTruthy();
+  });
+
+  it("Alt+S does nothing after grading", async () => {
+    await setup();
+    type("The project is two weeks behind schedule because of a staff shortage.");
+    enter();
+    await flush();
+    fireEvent.keyDown(box(), { key: "ß", code: "KeyS", altKey: true });
+    await flush();
+    expect(screen.queryByText(/Gợi ý 1\/3/)).toBeNull();
+  });
+
   it("check step marks matching words and can be re-run", async () => {
     await setup();
     type("The project is two weeks behind schedule because of staff shortage.");

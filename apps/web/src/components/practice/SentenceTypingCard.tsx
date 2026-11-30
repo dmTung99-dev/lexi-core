@@ -493,6 +493,7 @@ export function SentenceTypingCard({ item, onDone }: SentenceTypingCardProps) {
               <button
                 type="button"
                 className="sentence-btn"
+                aria-keyshortcuts="Alt+S"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={handleHint}
               >
@@ -529,7 +530,7 @@ export function SentenceTypingCard({ item, onDone }: SentenceTypingCardProps) {
             </p>
           )}
           <p className="sentence-note">
-            {`Enter: Kiểm tra · Tab: Nghe · Gợi ý mở lần lượt: ${stepNames} (câu này có ${item.hintSteps} bước)`}
+            {`Enter: Kiểm tra · Tab: Nghe · Alt+S: Gợi ý · Gợi ý mở lần lượt: ${stepNames} (câu này có ${item.hintSteps} bước)`}
           </p>
         </>
       )}
@@ -546,6 +547,11 @@ export function SentenceTypingCard({ item, onDone }: SentenceTypingCardProps) {
     } else if (e.key === "Tab" && !e.shiftKey) {
       e.preventDefault();
       if (!e.repeat && !e.nativeEvent.isComposing) handleListen();
+    } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyS") {
+      // Alt+S (Mac: Option+S) = Gợi ý. Match the physical key: on a Mac
+      // Option+S produces "ß" as e.key, and it must never be typed.
+      e.preventDefault();
+      if (!e.repeat && !e.nativeEvent.isComposing && showHintButton) handleHint();
     }
   }
 }
