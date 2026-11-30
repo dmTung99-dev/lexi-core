@@ -58,12 +58,20 @@ async function setup(item = makeItem()) {
   return { onDone, ...utils };
 }
 const box = () =>
-  screen.getByLabelText("Gõ câu tiếng Anh") as HTMLTextAreaElement;
+  (screen.queryByLabelText("Gõ câu tiếng Anh") ??
+    screen.queryByLabelText(
+      "Enter: Tiếp tục · Tab: Nghe câu mẫu",
+    )) as HTMLTextAreaElement;
 const type = (v: string) => fireEvent.change(box(), { target: { value: v } });
 const enter = () => fireEvent.keyDown(box(), { key: "Enter" });
-const tab = () => fireEvent.keyDown(box(), { key: "Tab" });
-const click = (name: RegExp | string) =>
+const tab = async () => {
+  fireEvent.keyDown(box(), { key: "Tab" });
+  await flush();
+};
+const click = async (name: RegExp | string) => {
   fireEvent.click(screen.getByRole("button", { name }));
+  await flush();
+};
 
 beforeEach(() => {
   StubAudio.instances = [];
@@ -92,11 +100,11 @@ describe("SentenceTypingCard", () => {
     expect(
       screen.getByRole("button", { name: "Gợi ý · Từ vựng" }),
     ).toBeTruthy();
-    click("Gợi ý · Từ vựng");
+    await click("Gợi ý · Từ vựng");
     expect(screen.getByText(/Gợi ý 1\/2 · Từ vựng/)).toBeTruthy();
     expect(screen.getByText("because of")).toBeTruthy();
     expect(screen.queryByText("thêm the")).toBeNull();
-    click("Gợi ý · Cách chia");
+    await click("Gợi ý · Cách chia");
     expect(screen.getByText(/Gợi ý 2\/2 · Cách chia/)).toBeTruthy();
     expect(screen.getByText("thêm the")).toBeTruthy();
     expect(
@@ -107,9 +115,9 @@ describe("SentenceTypingCard", () => {
   it("check step marks matching words and can be re-run", async () => {
     await setup();
     type("The project is two weeks behind schedule because of staff shortage.");
-    click("Gợi ý · Từ vựng");
-    click("Gợi ý · Cách chia");
-    click("Gợi ý · Kiểm tra giữa chừng");
+    await click("Gợi ý · Từ vựng");
+    await click("Gợi ý · Cách chia");
+    await click("Gợi ý · Kiểm tra giữa chừng");
     expect(screen.getByText(/Gợi ý 3\/3 · Kiểm tra giữa chừng/)).toBeTruthy();
     expect(screen.getByText("project").className).toContain(
       "sentence-check-ok",
@@ -117,7 +125,7 @@ describe("SentenceTypingCard", () => {
     type(
       "The project is two weeks behind schedule because of a staff shortage.",
     );
-    click("Kiểm tra lại giữa chừng");
+    await click("Kiểm tra lại giữa chừng");
     expect(screen.getByText("staff").className).toContain("sentence-check-ok");
     expect(screen.getByText("shortage.").className).toContain(
       "sentence-check-ok",
@@ -127,9 +135,9 @@ describe("SentenceTypingCard", () => {
   it("listen label counts down and turns amber after two plays", async () => {
     await setup();
     expect(screen.getByRole("button", { name: "Nghe (còn 2)" })).toBeTruthy();
-    click("Nghe (còn 2)");
+    await click("Nghe (còn 2)");
     expect(screen.getByRole("button", { name: "Nghe (còn 1)" })).toBeTruthy();
-    tab();
+    await tab();
     const amber = screen.getByRole("button", {
       name: "Nghe (không tính điểm)",
     });
@@ -176,14 +184,14 @@ describe("SentenceTypingCard", () => {
       usage: { hints: [], listens: 0 },
     });
     enter();
-    click("Tiếp tục");
+    await click("Tiếp tục");
     expect(onDone).toHaveBeenCalledTimes(1);
   });
 
   it("hinted result lists what was used and the schedule effect", async () => {
     const { onDone } = await setup();
-    click("Gợi ý · Từ vựng");
-    click("Nghe (còn 2)");
+    await click("Gợi ý · Từ vựng");
+    await click("Nghe (còn 2)");
     type(ANSWER);
     enter();
     expect(screen.getByText("✓ Đúng nhờ gợi ý")).toBeTruthy();
@@ -199,9 +207,9 @@ describe("SentenceTypingCard", () => {
 
   it("three listens before a correct answer is not counted", async () => {
     await setup();
-    click("Nghe (còn 2)");
-    click("Nghe (còn 1)");
-    click("Nghe (không tính điểm)");
+    await click("Nghe (còn 2)");
+    await click("Nghe (còn 1)");
+    await click("Nghe (không tính điểm)");
     type(ANSWER);
     enter();
     expect(screen.getByText(/không tính lần này/)).toBeTruthy();
@@ -221,7 +229,7 @@ describe("SentenceTypingCard", () => {
 
   it("skip reports skipped", async () => {
     const { onDone } = await setup();
-    click("Bỏ qua");
+    await click("Bỏ qua");
     expect(screen.getByText("Câu mẫu")).toBeTruthy();
     expect(screen.queryByText("✗ Chưa đạt")).toBeNull();
     enter();
@@ -235,8 +243,8 @@ describe("SentenceTypingCard", () => {
     const { onDone } = await setup();
     type(ANSWER);
     enter();
-    tab();
-    click(/Nghe câu mẫu/);
+    await tab();
+    await click(/Nghe câu mẫu/);
     enter();
     expect(onDone).toHaveBeenCalledWith({
       verdict: "correct",
@@ -248,7 +256,7 @@ describe("SentenceTypingCard", () => {
     await setup();
     type(ANSWER);
     enter();
-    for (let i = 0; i < 5; i++) click(/Nghe câu mẫu/);
+    for (let i = 0; i < 5; i++) await click(/Nghe câu mẫu/);
     expect(StubAudio.instances[0].play).toHaveBeenCalledTimes(5);
   });
 
@@ -261,6 +269,50 @@ describe("SentenceTypingCard", () => {
     await setup();
     type("a\nb");
     expect(box().value).toBe("a b");
+  });
+
+  it("a rejected play is not counted as a listen", async () => {
+    await setup();
+    StubAudio.instances[0].play.mockRejectedValueOnce(new Error("blocked"));
+    await click("Nghe (còn 2)");
+    expect(screen.getByRole("button", { name: "Nghe (còn 2)" })).toBeTruthy();
+    await click("Nghe (còn 2)");
+    expect(screen.getByRole("button", { name: "Nghe (còn 1)" })).toBeTruthy();
+  });
+
+  it("wrong/skip footnote carries the schedule line only", async () => {
+    await setup();
+    await click("Bỏ qua");
+    expect(
+      screen.getByText('"behind schedule" sẽ quay lại ôn sớm'),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Bỏ qua cũng hiện/)).toBeNull();
+  });
+
+  it("announces the verdict politely and relabels the focused hidden field", async () => {
+    await setup();
+    type("totally wrong");
+    enter();
+    const status = screen.getByRole("status");
+    expect(status.getAttribute("aria-live")).toBe("polite");
+    expect(status.textContent).toContain("✗ Chưa đạt");
+    expect(screen.queryByLabelText("Gõ câu tiếng Anh")).toBeNull();
+    expect(document.activeElement).toBe(box());
+  });
+
+  it("highlights the main word as one contiguous phrase in Câu mẫu", async () => {
+    const item = {
+      ...makeItem(),
+      mainWord: "a lot of",
+      answer: "We have a lot of work and a plan of action.",
+    };
+    await setup(item);
+    type("nothing");
+    enter();
+    const main = Array.from(
+      document.querySelectorAll(".sentence-model .sentence-tok-main"),
+    ).map((n) => n.textContent);
+    expect(main).toEqual(["a", "lot", "of"]);
   });
 
   it("IME composing Enter does nothing", async () => {

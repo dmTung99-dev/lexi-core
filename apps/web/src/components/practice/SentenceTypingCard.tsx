@@ -59,21 +59,27 @@ function DiffLine({
   mainWord: string;
   side: "learner" | "model";
 }) {
-  const mainWords = new Set(
-    mainWord.toLowerCase().split(/\s+/).filter(Boolean),
-  );
+  // The main word is highlighted as one contiguous phrase, never word by word.
+  const mw = mainWord.toLowerCase().split(/\s+/).filter(Boolean);
+  const norm = (t: string) => t.toLowerCase().replace(/[.,!?]+$/, "");
+  const inMain = new Set<number>();
+  if (side === "model" && mw.length > 0) {
+    for (let i = 0; i + mw.length <= tokens.length; i++) {
+      if (mw.every((w, k) => norm(tokens[i + k].text) === w)) {
+        for (let k = 0; k < mw.length; k++) inMain.add(i + k);
+        i += mw.length - 1;
+      }
+    }
+  }
   return (
     <>
       {tokens.map((t, i) => {
-        const isMain =
-          side === "model" &&
-          mainWords.has(t.text.toLowerCase().replace(/[.,!?]+$/, ""));
         const cls =
           side === "learner"
             ? t.kind === "same"
               ? ""
               : "sentence-tok-bad"
-            : isMain
+            : inMain.has(i)
               ? "sentence-tok-main"
               : t.kind === "same"
                 ? ""
@@ -128,16 +134,17 @@ export function SentenceTypingCard({ item, onDone }: SentenceTypingCardProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  function playAudio(): boolean {
+  /** Resolves true only when playback actually started. */
+  async function playAudio(): Promise<boolean> {
     const audio = audioRef.current;
     if (!audio) return false;
     try {
       audio.currentTime = 0;
-      void Promise.resolve(audio.play()).catch(() => {});
+      await audio.play();
+      return true;
     } catch {
-      // best-effort audio
+      return false;
     }
-    return true;
   }
 
   const focus = () => inputRef.current?.focus();
@@ -183,9 +190,11 @@ export function SentenceTypingCard({ item, onDone }: SentenceTypingCardProps) {
   function handleListen() {
     if (!listenReady) return;
     if (result === null) {
-      if (playAudio()) setListens((n) => n + 1);
+      void playAudio().then((ok) => {
+        if (ok) setListens((n) => n + 1);
+      });
     } else {
-      playAudio();
+      void playAudio();
     }
     focus();
   }
@@ -349,7 +358,7 @@ export function SentenceTypingCard({ item, onDone }: SentenceTypingCardProps) {
           {/* Visually hidden, read-only: keeps focus so Enter/Tab keep working. */}
           <textarea
             ref={inputRef}
-            aria-label="Gõ câu tiếng Anh"
+            aria-label="Enter: Tiếp tục · Tab: Nghe câu mẫu"
             className="sentence-sr"
             rows={1}
             value={input}
@@ -359,6 +368,8 @@ export function SentenceTypingCard({ item, onDone }: SentenceTypingCardProps) {
           />
           {(correct || input.trim() !== "") && grade && (
             <div
+              role="status"
+              aria-live="polite"
               className={`sentence-verdict ${correct ? (hinted ? "sentence-verdict-hint" : "sentence-verdict-ok") : "sentence-verdict-bad"}`}
             >
               <span className="sentence-verdict-text">
@@ -386,6 +397,11 @@ export function SentenceTypingCard({ item, onDone }: SentenceTypingCardProps) {
             </div>
           )}
 
+          {!correct && input.trim() === "" && (
+            <span className="sentence-sr" role="status" aria-live="polite">
+              Đã bỏ qua
+            </span>
+          )}
           {correct && !hinted && (
             <p className="sentence-line">
               Đúng nghĩa và dùng đúng từ đang ôn <b>{item.mainWord}</b> — không
@@ -454,7 +470,7 @@ export function SentenceTypingCard({ item, onDone }: SentenceTypingCardProps) {
             </button>
             <span className="sentence-note">
               {!correct
-                ? `"${item.mainWord}" ${scheduleEffect === "không tính lần này" ? "không tính lần này" : "sẽ quay lại ôn sớm"} · Bỏ qua cũng hiện như màn này`
+                ? `"${item.mainWord}" ${scheduleEffect === "không tính lần này" ? "không tính lần này" : "sẽ quay lại ôn sớm"}`
                 : "Enter: sang câu tiếp · Tab hoặc chạm loa: nghe câu mẫu (nghe lại không giới hạn, không tính)"}
             </span>
           </div>
