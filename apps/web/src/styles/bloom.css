@@ -1800,8 +1800,10 @@ button.btn-primary:disabled {
   color: var(--success);
 }
 
+/* The main word was used correctly — green like "Đạt"; the amber box and
+   badge already say a hint was used. Amber here read as "wrong word". */
 .sentence-verdict-hint .sentence-tok-main {
-  color: var(--amber);
+  color: var(--success);
 }
 
 .sentence-tok-main {
