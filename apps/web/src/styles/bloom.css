@@ -1798,17 +1798,22 @@ button.btn-primary:disabled {
 
 .sentence-verdict-ok .sentence-tok-main {
   color: var(--success);
+  text-decoration: none;
 }
 
-/* The main word was used correctly — green like "Đạt"; the amber box and
-   badge already say a hint was used. Amber here read as "wrong word". */
 .sentence-verdict-hint .sentence-tok-main {
-  color: var(--success);
+  color: var(--amber);
+  text-decoration: none;
 }
 
+/* Main word in Câu mẫu: same ink, bold + underline. Pink/red read as an
+   error, so no colour here (the verdict box rules above still tint it). */
 .sentence-tok-main {
-  color: var(--accent);
+  color: inherit;
   font-weight: 700;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
 }
 
 .sentence-tok-bad {
