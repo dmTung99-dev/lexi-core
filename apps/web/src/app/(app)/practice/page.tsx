@@ -22,6 +22,12 @@ import { ttsLanguageCode } from "@/lib/pronunciation";
 import { RecallTypingCard } from "@/components/practice/RecallTypingCard";
 import type { RecallOutcome } from "@/lib/recallHint";
 import { computeSm2, type Sm2Fields } from "@/lib/sm2";
+import { SentenceTypingCard } from "@/components/practice/SentenceTypingCard";
+import { scoreSentence, type SentenceOutcome } from "@/lib/sentenceGrade";
+import { SENTENCE_BATCH } from "@/lib/sentenceGen";
+import { useSentenceQueue } from "@/lib/useSentenceQueue";
+import { hasAiKey } from "@/lib/interviewAi";
+import { synthesizeSpeech, toAudioDataUrl } from "@/lib/synthesizeSpeechClient";
 
 type CefrLevel = VocabRecord["cefrLevel"];
 const CEFR_LEVELS: CefrLevel[] = ["a1", "a2", "b1", "b2", "c1", "c2"];
@@ -42,15 +48,64 @@ type Phase = "setup" | "session" | "result";
 
 export interface SessionGradeResult {
   vocabRecordId: string;
-  quality: 1 | 5;
+  quality: 1 | 5 | null;
   outcome?: RecallOutcome;
+  sentence?: {
+    outcome: SentenceOutcome;
+    label: "pass" | "hinted" | "fail";
+    vi: string;
+    answer: string;
+  };
 }
 
-type PracticeMode = "flashcard" | "mixed" | "recall";
+type PracticeMode = "flashcard" | "mixed" | "recall" | "sentence";
 
-// Recall (Gõ từ) needs a typeable headword, so sentence records are out of its pool.
+const SENTENCE_BANK_MAX = 30;
+const HINT_NAME = { vocab: "Từ vựng", forms: "Cách chia", check: "Kiểm tra" } as const;
+
+// Recall (Gõ từ) and Gõ câu need a typeable headword, so sentence records are out of their pool.
 function poolFor(records: VocabRecord[], mode: PracticeMode): VocabRecord[] {
-  return mode === "recall" ? records.filter((r) => r.inputType !== "sentence") : records;
+  return mode === "recall" || mode === "sentence" ? records.filter((r) => r.inputType !== "sentence") : records;
+}
+
+/** The amber "what was used and its effect" line of a Gõ câu summary row. */
+function sentenceTags(s: NonNullable<SessionGradeResult["sentence"]>): string {
+  if (s.outcome.verdict === "skipped") return "Bỏ qua";
+  const { hints, listens } = s.outcome.usage;
+  const used = [...hints.map((h) => HINT_NAME[h]), ...(listens > 0 ? [`Nghe ${listens} lần`] : [])];
+  if (used.length === 0) return "";
+  const { quality } = scoreSentence(s.outcome);
+  const text = used.join(" · ");
+  if (quality === null) return `${text} → không tính`;
+  if (s.label === "hinted" && hints.includes("vocab")) return `${text} → ôn lại sớm`;
+  return text;
+}
+
+function SampleAudioButton({ text }: { text: string }) {
+  const [busy, setBusy] = useState(false);
+  async function play() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const { audioBase64 } = await synthesizeSpeech({ text, language: "en", voice: "female1" });
+      await new Audio(toAudioDataUrl(audioBase64)).play();
+    } catch {
+      // best-effort, like the other pronunciation buttons
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <button type="button" className="practice-result-listen" disabled={busy} onClick={() => void play()}>
+      Nghe câu mẫu
+    </button>
+  );
+}
+
+function sentenceDisabledReason(settings: ReturnType<typeof useSettingsContext>["settings"]): string | null {
+  if (settings && settings.targetLanguage !== "english") return "Gõ câu chỉ hỗ trợ tiếng Anh";
+  if (!hasAiKey(settings)) return "Cần AI key — thêm trong Cài đặt";
+  return null;
 }
 
 function PracticePageContent() {
@@ -86,6 +141,7 @@ function PracticePageContent() {
   const sessionTokenRef = useRef(0);
   const [practiceMode, setPracticeMode] = useState<PracticeMode>("flashcard");
   const aiRatioRef = useRef(0);
+  const sentenceQueue = useSentenceQueue();
 
   useEffect(() => {
     exercisesRef.current = exercises;
@@ -161,6 +217,7 @@ function PracticePageContent() {
     for (const result of sessionResults) {
       const record = sessionWords.find((w) => w.id === result.vocabRecordId);
       if (!record) continue;
+      if (result.quality === null) continue; // Gõ câu: listens past the free limit do not count
       const fields = computeSm2(record, result.quality, now);
       updatedFieldsById.set(result.vocabRecordId, fields);
       updateVocabRecordSm2(user.uid, result.vocabRecordId, fields, record.targetLanguage).catch((err: unknown) => {
@@ -197,6 +254,16 @@ function PracticePageContent() {
     setSessionResults([]);
     sm2WrittenRef.current = false;
     setPhase("session");
+    if (mode === "sentence") {
+      if (!settings) return;
+      const inSession = new Set(words.map((w) => w.id));
+      const bank = records
+        .filter((r) => !inSession.has(r.id))
+        .map((r) => r.headword)
+        .slice(0, SENTENCE_BANK_MAX);
+      sentenceQueue.start(words, bank, settings);
+      return;
+    }
     aiRatioRef.current = mode !== "mixed" ? 0 : drawSessionAiRatio();
     const token = ++sessionTokenRef.current;
     setExercises(new Array(words.length).fill(null));
@@ -205,6 +272,27 @@ function PracticePageContent() {
     void generateAt(0, words, token);
     void generateAt(1, words, token);
   }
+
+  function handleSentenceDone(outcome: SentenceOutcome) {
+    const item = sentenceQueue.items[currentIndex];
+    const { quality, label } = scoreSentence(outcome);
+    setSessionResults((prev) => [
+      ...prev,
+      { vocabRecordId: item.mainWordId, quality, sentence: { outcome, label, vi: item.vi, answer: item.answer } },
+    ]);
+    setCurrentIndex(currentIndex + 1);
+  }
+
+  // Gõ câu ends after the generated items once no more batches are coming.
+  const sentenceExhausted =
+    phase === "session" &&
+    practiceMode === "sentence" &&
+    sentenceQueue.done &&
+    sentenceQueue.status !== "error" &&
+    currentIndex >= sentenceQueue.items.length;
+  useEffect(() => {
+    if (sentenceExhausted) setPhase("result");
+  }, [sentenceExhausted]);
 
   function handleGrade(quality: 1 | 5, outcome?: RecallOutcome) {
     const current = sessionWords[currentIndex];
@@ -243,6 +331,8 @@ function PracticePageContent() {
 
   if (loadError) return <p role="alert">Lỗi: {loadError}</p>;
   if (records === null) return <p>Đang tải từ vựng…</p>;
+
+  const sentenceReason = sentenceDisabledReason(settings);
 
   if (phase === "setup") {
     const previewWords = selectSessionWords(
@@ -303,16 +393,74 @@ function PracticePageContent() {
           >
             Gõ từ
           </button>
+          <button
+            type="button"
+            className={`vb-chip${practiceMode === "sentence" ? " active" : ""}`}
+            aria-pressed={practiceMode === "sentence"}
+            disabled={sentenceReason !== null}
+            onClick={() => setPracticeMode("sentence")}
+          >
+            Gõ câu
+          </button>
         </div>
+        {sentenceReason && <p className="practice-mode-note">{sentenceReason}</p>}
         {practiceMode === "recall" && (
           <p className="practice-mode-note">
             Xem nghĩa và định nghĩa, gõ lại đầy đủ từ tiếng Anh. Chỉ ôn từ và cụm từ (bỏ qua mục dạng câu).
           </p>
         )}
-        <p className="practice-preview-count">{previewWords.length} từ khớp bộ lọc hiện tại.</p>
+        {practiceMode === "sentence" && (
+          <p className="practice-mode-note">
+            Dịch câu tiếng Việt sang tiếng Anh. Mỗi câu xoay quanh một từ trong Ngân hàng của bạn. Kẹt thì dùng Gợi ý
+            (từ vựng → cách chia → kiểm tra giữa chừng) hoặc Nghe đáp án. Độ khó và số gợi ý do hệ thống tự chọn theo
+            câu.
+          </p>
+        )}
+        <p className="practice-preview-count">
+          {previewWords.length} từ khớp bộ lọc hiện tại.
+          {practiceMode === "sentence" && <span> · câu do AI viết (dùng AI key của bạn)</span>}
+        </p>
         <button className="btn-primary" onClick={() => handleStart()} disabled={previewWords.length === 0}>
           Bắt đầu
         </button>
+      </div>
+    );
+  }
+
+  if (phase === "session" && practiceMode === "sentence") {
+    const { items, status } = sentenceQueue;
+    const total = items.length > 0 ? items.length : Math.min(sessionWords.length, SENTENCE_BATCH);
+    const item = items[currentIndex];
+    const pct = total === 0 ? 0 : Math.round((Math.min(currentIndex + 1, total) / total) * 100);
+    return (
+      <div>
+        <div className="practice-progress-row">
+          <span>
+            Câu {Math.min(currentIndex + 1, Math.max(total, 1))} / {total}
+          </span>
+          <span>Ôn tập · Gõ câu</span>
+        </div>
+        <div className="practice-progress-track">
+          <div className="practice-progress-fill" style={{ width: `${pct}%` }} />
+        </div>
+        {item ? (
+          <SentenceTypingCard key={`${item.mainWordId}:${currentIndex}`} item={item} onDone={handleSentenceDone} />
+        ) : status === "error" ? (
+          <div className="pe-loading sentence-loading" role="alert">
+            <p className="sentence-loading-title">Không tạo được câu: {sentenceQueue.error}</p>
+            <button type="button" className="btn-primary" onClick={() => sentenceQueue.retry()}>
+              Thử lại
+            </button>
+          </div>
+        ) : (
+          <div className="pe-loading sentence-loading" role="status">
+            <p className="sentence-loading-title">AI đang viết câu cho bạn…</p>
+            <p className="sentence-loading-sub">
+              Mỗi câu xoay quanh một từ đang đến hạn ôn trong Ngân hàng. Trong lúc bạn làm câu này, các câu sau được
+              viết sẵn nên sẽ không phải chờ nữa.
+            </p>
+          </div>
+        )}
       </div>
     );
   }
@@ -349,7 +497,15 @@ function PracticePageContent() {
     );
   }
 
+  const isSentence = sessionResults.some((r) => r.sentence !== undefined);
   const isRecall = sessionResults.some((r) => r.outcome !== undefined);
+  const sentenceGroups = [
+    { title: "Đạt", note: "Giãn lịch ôn như bình thường", className: "practice-result-item-ok", label: "pass" },
+    { title: "Đúng nhờ gợi ý", note: "Có thể ôn lại sớm", className: "practice-result-item-hint", label: "hinted" },
+    { title: "Chưa đạt / bỏ qua", note: "Sẽ quay lại ôn sớm", className: "practice-result-item-no", label: "fail" },
+  ].map((g) => ({ ...g, items: sessionResults.filter((r) => r.sentence?.label === g.label) }));
+  const sentencePass = sentenceGroups[0].items.length;
+  const sentenceHinted = sentenceGroups[1].items.length;
   const recallGroups: {
     title: string;
     note: string;
@@ -393,11 +549,35 @@ function PracticePageContent() {
   };
   const correctCount = sessionResults.filter((r) => r.quality === 5).length;
   const totalCount = sessionResults.length;
-  const percent = totalCount === 0 ? 0 : Math.round((correctCount / totalCount) * 100);
+  const percent = isSentence
+    ? Math.round(((sentencePass + sentenceHinted) / totalCount) * 100)
+    : totalCount === 0
+      ? 0
+      : Math.round((correctCount / totalCount) * 100);
 
   return (
     <div>
-      {isRecall ? (
+      {isSentence ? (
+        <div className="practice-result-header">
+          <div
+            className="practice-result-circle practice-result-circle-recall"
+            style={{ ["--pct" as unknown as string]: `${percent}%` }}
+          >
+            <span>{percent}%</span>
+          </div>
+          <div>
+            <h2 className="scr-title">Kết quả Gõ câu</h2>
+            <p className="practice-result-sub">
+              Đúng {sentencePass + sentenceHinted} / {totalCount} câu · {sentencePass} tự làm, {sentenceHinted} nhờ gợi ý
+            </p>
+            {sentenceQueue.error && (
+              <p className="practice-mode-note" role="status">
+                Không tạo thêm được câu nên phiên kết thúc sớm.
+              </p>
+            )}
+          </div>
+        </div>
+      ) : isRecall ? (
         <div className="practice-result-header">
           <div
             className="practice-result-circle practice-result-circle-recall"
@@ -424,7 +604,38 @@ function PracticePageContent() {
           </p>
         </>
       )}
-      {isRecall ? (
+      {isSentence ? (
+        <div className="practice-result-columns">
+          {sentenceGroups.map((g) => (
+            <section key={g.title} className={`practice-result-col ${g.className}`}>
+              <header className="practice-result-col-head">
+                <h3 className="practice-result-group-title">{g.title}</h3>
+                <span className="practice-result-col-count">{g.items.length}</span>
+              </header>
+              <p className="practice-result-col-note">{g.note}</p>
+              <ul className="practice-result-col-list">
+                {g.items.map((result) => {
+                  const record = sessionWords.find((w) => w.id === result.vocabRecordId);
+                  const sentence = result.sentence!;
+                  const tags = sentenceTags(sentence);
+                  return (
+                    <li key={result.vocabRecordId} className="practice-result-sentence-row">
+                      <div className="practice-result-col-text">
+                        <span className="practice-result-headword">{record?.headword ?? ""}</span>
+                        <span className="practice-result-meaning practice-result-vi" title={sentence.vi}>
+                          {sentence.vi}
+                        </span>
+                        {tags && <span className="practice-result-tags">{tags}</span>}
+                        <SampleAudioButton text={sentence.answer} />
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
+        </div>
+      ) : isRecall ? (
         <div className="practice-result-columns">
           {recallGroups
             .filter((g) => g.items.length > 0)
@@ -468,7 +679,7 @@ function PracticePageContent() {
           )}
         </ul>
       )}
-      <div className={`practice-result-actions${isRecall ? " practice-result-actions-recall" : ""}`}>
+      <div className={`practice-result-actions${isRecall || isSentence ? " practice-result-actions-recall" : ""}`}>
         <button
           type="button"
           className="btn-secondary"
@@ -483,12 +694,12 @@ function PracticePageContent() {
           type="button"
           className="btn-primary"
           onClick={() => {
-            const next: PracticeMode = isRecall ? "recall" : "flashcard";
+            const next: PracticeMode = isSentence ? "sentence" : isRecall ? "recall" : "flashcard";
             setPracticeMode(next);
             handleStart(next);
           }}
         >
-          {isRecall ? "Ôn tập lại ngay (Gõ từ)" : "Ôn tập lại ngay"}
+          {isSentence ? "Ôn tập lại ngay (Gõ câu)" : isRecall ? "Ôn tập lại ngay (Gõ từ)" : "Ôn tập lại ngay"}
         </button>
       </div>
     </div>

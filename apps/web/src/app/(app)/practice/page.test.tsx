@@ -10,6 +10,9 @@ import { recordDailyActivity } from "@/lib/dailyActivity";
 import { DEFAULT_SETTINGS } from "@/lib/settings";
 import { generateExercise } from "@/lib/practiceExercise";
 import { getPronunciationUrl } from "@/lib/pronunciation";
+import { generateSentenceBatch } from "@/lib/sentenceGen";
+import { synthesizeSpeech } from "@/lib/synthesizeSpeechClient";
+import type { SentenceItem, SentenceOutcome } from "@/lib/sentenceGrade";
 
 vi.mock("@/lib/useAuthUser", () => ({ useAuthUser: vi.fn() }));
 vi.mock("@/lib/SettingsContext", () => ({ useSettingsContext: vi.fn() }));
@@ -26,6 +29,35 @@ vi.mock("@/lib/pronunciation", async () => {
   const actual = await vi.importActual<typeof import("@/lib/pronunciation")>("@/lib/pronunciation");
   return { ...actual, getPronunciationUrl: vi.fn() };
 });
+
+vi.mock("@/lib/sentenceGen", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/sentenceGen")>("@/lib/sentenceGen");
+  return { ...actual, generateSentenceBatch: vi.fn() };
+});
+vi.mock("@/lib/synthesizeSpeechClient", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/synthesizeSpeechClient")>(
+    "@/lib/synthesizeSpeechClient"
+  );
+  return { ...actual, synthesizeSpeech: vi.fn() };
+});
+// The real card is covered by its own tests; here it is a stub that reports a chosen outcome.
+vi.mock("@/components/practice/SentenceTypingCard", () => ({
+  SentenceTypingCard: ({
+    item,
+    onDone,
+  }: {
+    item: { mainWord: string };
+    onDone: (o: SentenceOutcome) => void;
+  }) => (
+    <div>
+      <p data-testid="stub-card">{item.mainWord}</p>
+      <button onClick={() => onDone({ verdict: "correct", usage: { hints: [], listens: 0 } })}>stub-pass</button>
+      <button onClick={() => onDone({ verdict: "correct", usage: { hints: ["vocab"], listens: 1 } })}>stub-hint</button>
+      <button onClick={() => onDone({ verdict: "correct", usage: { hints: [], listens: 3 } })}>stub-listen3</button>
+      <button onClick={() => onDone({ verdict: "skipped", usage: { hints: [], listens: 0 } })}>stub-skip</button>
+    </div>
+  ),
+}));
 
 let mockSearchParams = new URLSearchParams();
 vi.mock("next/navigation", () => ({
@@ -764,5 +796,225 @@ describe("PracticePage (Gõ từ recall mode)", () => {
     await playCleanThenHinted();
     fireEvent.click(screen.getByRole("button", { name: "Ôn tập lại ngay (Gõ từ)" }));
     expect(await answerInput()).toBeInTheDocument();
+  });
+});
+
+describe("PracticePage (Gõ câu sentence mode)", () => {
+  const withKey = () =>
+    ({
+      ...DEFAULT_SETTINGS,
+      providers: {
+        ...DEFAULT_SETTINGS.providers,
+        gemini: { ...DEFAULT_SETTINGS.providers.gemini, apiKeyCiphertext: "cipher" },
+      },
+    }) as typeof DEFAULT_SETTINGS;
+  const useSettings = (settings: typeof DEFAULT_SETTINGS) =>
+    vi.mocked(useSettingsContext).mockReturnValue({
+      settings,
+      loading: false,
+      error: null,
+      save: vi.fn(),
+    } as never);
+  const sItem = (id: string, word: string): SentenceItem => ({
+    mainWordId: id,
+    mainWord: word,
+    vi: `Câu tiếng Việt về ${word}`,
+    answer: `The ${word} sentence.`,
+    accepted: [],
+    chips: [],
+    notes: [],
+    hintSteps: 1,
+  });
+  const recs = () => [
+    makeRecord({ id: "1", headword: "alpha" }),
+    makeRecord({ id: "2", headword: "beta" }),
+    makeRecord({ id: "3", headword: "gamma" }),
+  ];
+  async function openSetup(records: VocabRecord[]) {
+    mockSignedIn();
+    vi.mocked(getVocabRecords).mockResolvedValue(records);
+    vi.mocked(getTopics).mockResolvedValue([]);
+    render(<PracticePage />);
+    await screen.findByRole("button", { name: "Bắt đầu" });
+  }
+  const allOk = () =>
+    vi.mocked(generateSentenceBatch).mockImplementation(async (_s, ws) => ({
+      items: [...ws].sort((a, b) => a.id.localeCompare(b.id)).map((w) => sItem(w.id, w.headword)),
+      dropped: [],
+    }));
+  async function startSentence() {
+    fireEvent.click(screen.getByRole("button", { name: "Gõ câu" }));
+    fireEvent.click(screen.getByRole("button", { name: "Bắt đầu" }));
+  }
+  const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+
+  it("disables the Gõ câu chip without an AI key, with the reason", async () => {
+    await openSetup(recs());
+    expect(screen.getByRole("button", { name: "Gõ câu" })).toBeDisabled();
+    expect(screen.getByText("Cần AI key — thêm trong Cài đặt")).toBeInTheDocument();
+  });
+
+  it("disables the chip for a non-English target language", async () => {
+    useSettings({ ...withKey(), targetLanguage: "japanese" } as never);
+    await openSetup(recs());
+    expect(screen.getByRole("button", { name: "Gõ câu" })).toBeDisabled();
+    expect(screen.getByText("Gõ câu chỉ hỗ trợ tiếng Anh")).toBeInTheDocument();
+  });
+
+  it("enables the chip with a key and shows the setup copy, excluding sentence records", async () => {
+    useSettings(withKey());
+    await openSetup([...recs(), makeRecord({ id: "9", inputType: "sentence" })]);
+    fireEvent.click(screen.getByRole("button", { name: "Gõ câu" }));
+    expect(screen.getByRole("button", { name: "Gõ câu" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("3 từ khớp bộ lọc hiện tại.")).toBeInTheDocument();
+    expect(screen.getByText(/Dịch câu tiếng Việt sang tiếng Anh/)).toBeInTheDocument();
+  });
+
+  it("shows the loading card, then the first card with the progress header", async () => {
+    useSettings(withKey());
+    allOk();
+    await openSetup(recs());
+    await startSentence();
+    expect(screen.getByText("AI đang viết câu cho bạn…")).toBeInTheDocument();
+    expect(await screen.findByTestId("stub-card")).toHaveTextContent("alpha");
+    expect(screen.getByText("Câu 1 / 3")).toBeInTheDocument();
+    expect(screen.getByText("Ôn tập · Gõ câu")).toBeInTheDocument();
+    expect(vi.mocked(generateSentenceBatch).mock.calls[0][1].map((w) => w.id)).toEqual(
+      expect.arrayContaining(["1", "2", "3"])
+    );
+    expect(vi.mocked(generateSentenceBatch).mock.calls[0][2]).toEqual([]);
+  });
+
+  it("passes other bank headwords (not in the session) to the generator", async () => {
+    useSettings(withKey());
+    allOk();
+    await openSetup([...recs(), makeRecord({ id: "4", headword: "delta", inputType: "sentence" })]);
+    await startSentence();
+    await screen.findByTestId("stub-card");
+    expect(vi.mocked(generateSentenceBatch).mock.calls[0][2]).toEqual(["delta"]);
+  });
+
+  it("shows the loading card again when the learner is ahead of the queue", async () => {
+    useSettings(withKey());
+    let release!: () => void;
+    vi.mocked(generateSentenceBatch)
+      .mockImplementationOnce(async (_s, ws) => ({
+        items: [sItem(ws[0].id, ws[0].headword)],
+        dropped: ws.slice(1).map((w) => w.id),
+      }))
+      .mockImplementationOnce(
+        (_s, ws) =>
+          new Promise((resolve) => {
+            release = () => resolve({ items: ws.map((w) => sItem(w.id, w.headword)), dropped: [] });
+          })
+      );
+    await openSetup(recs().slice(0, 2));
+    await startSentence();
+    await screen.findByTestId("stub-card");
+    click("stub-pass");
+    expect(screen.getByText("AI đang viết câu cho bạn…")).toBeInTheDocument();
+    await waitFor(() => expect(release).toBeDefined());
+    release();
+    expect(await screen.findByTestId("stub-card")).toBeInTheDocument();
+  });
+
+  it("first batch failing twice shows an error with Thử lại", async () => {
+    useSettings(withKey());
+    vi.mocked(generateSentenceBatch).mockRejectedValueOnce(new Error("x")).mockRejectedValueOnce(new Error("y"));
+    await openSetup(recs());
+    await startSentence();
+    expect(await screen.findByRole("button", { name: "Thử lại" })).toBeInTheDocument();
+    allOk();
+    click("Thử lại");
+    expect(await screen.findByTestId("stub-card")).toBeInTheDocument();
+  });
+
+  it("writes SM-2 per scoreSentence and skips quality null; summary counts every graded sentence", async () => {
+    useSettings(withKey());
+    allOk();
+    await openSetup(recs());
+    await startSentence();
+    await screen.findByTestId("stub-card");
+    click("stub-pass"); // alpha -> 5
+    click("stub-listen3"); // beta -> null
+    click("stub-skip"); // gamma -> 1
+    expect(await screen.findByText("Kết quả Gõ câu")).toBeInTheDocument();
+    await waitFor(() => expect(computeSm2).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(computeSm2).mock.calls.map((c) => c[1]).sort()).toEqual([1, 5]);
+    expect(vi.mocked(updateVocabRecordSm2).mock.calls.map((c) => c[1]).sort()).toEqual(["1", "3"]);
+    expect(recordDailyActivity).toHaveBeenCalledWith("u1", 3);
+  });
+
+  it("summary shows three columns, the headline and per-row tags", async () => {
+    useSettings(withKey());
+    allOk();
+    await openSetup([...recs(), makeRecord({ id: "4", headword: "delta" })]);
+    await startSentence();
+    await screen.findByTestId("stub-card");
+    click("stub-pass"); // pass
+    click("stub-hint"); // hinted (Từ vựng)
+    click("stub-listen3"); // hinted, not counted
+    click("stub-skip"); // fail
+    expect(await screen.findByText("75%")).toBeInTheDocument();
+    expect(screen.getByText("Đúng 3 / 4 câu · 1 tự làm, 2 nhờ gợi ý")).toBeInTheDocument();
+    expect(screen.getByText("Đạt")).toBeInTheDocument();
+    expect(screen.getByText("Đúng nhờ gợi ý")).toBeInTheDocument();
+    expect(screen.getByText("Chưa đạt / bỏ qua")).toBeInTheDocument();
+    expect(screen.getByText("Từ vựng · Nghe 1 lần → ôn lại sớm")).toBeInTheDocument();
+    expect(screen.getByText("Nghe 3 lần → không tính")).toBeInTheDocument();
+    expect(screen.getByText("Bỏ qua")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Nghe câu mẫu" })).toHaveLength(4);
+  });
+
+  it("Nghe câu mẫu synthesizes the item's answer", async () => {
+    class StubAudio {
+      play = vi.fn().mockResolvedValue(undefined);
+    }
+    vi.stubGlobal("Audio", StubAudio);
+    vi.mocked(synthesizeSpeech).mockResolvedValue({ audioBase64: "QUJD" });
+    useSettings(withKey());
+    allOk();
+    await openSetup(recs().slice(0, 1));
+    await startSentence();
+    await screen.findByTestId("stub-card");
+    click("stub-pass");
+    fireEvent.click(await screen.findByRole("button", { name: "Nghe câu mẫu" }));
+    await waitFor(() =>
+      expect(synthesizeSpeech).toHaveBeenCalledWith({
+        text: "The alpha sentence.",
+        language: "en",
+        voice: "female1",
+      })
+    );
+    vi.unstubAllGlobals();
+  });
+
+  it("background failure ends the session after the generated items with a notice", async () => {
+    useSettings(withKey());
+    vi.mocked(generateSentenceBatch)
+      .mockImplementationOnce(async (_s, ws) => ({
+        items: [sItem(ws[0].id, ws[0].headword)],
+        dropped: ws.slice(1).map((w) => w.id),
+      }))
+      .mockRejectedValue(new Error("down"));
+    await openSetup(recs());
+    await startSentence();
+    await screen.findByTestId("stub-card");
+    click("stub-pass");
+    expect(await screen.findByText("Kết quả Gõ câu")).toBeInTheDocument();
+    expect(screen.getByText(/Không tạo thêm được câu/)).toBeInTheDocument();
+    expect(screen.getByText("Đúng 1 / 1 câu · 1 tự làm, 0 nhờ gợi ý")).toBeInTheDocument();
+  });
+
+  it('"Ôn tập lại ngay (Gõ câu)" restarts with new sentences', async () => {
+    useSettings(withKey());
+    allOk();
+    await openSetup(recs().slice(0, 1));
+    await startSentence();
+    await screen.findByTestId("stub-card");
+    click("stub-pass");
+    click("Ôn tập lại ngay (Gõ câu)");
+    expect(await screen.findByTestId("stub-card")).toBeInTheDocument();
+    expect(generateSentenceBatch).toHaveBeenCalledTimes(2);
   });
 });

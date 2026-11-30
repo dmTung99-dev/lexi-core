@@ -1,7 +1,7 @@
 # LexiCore — Ôn tập: "Gõ câu" sentence-translation mode (web) + Gõ từ replay fix
 
 **Date:** 2026-11-30
-**Status:** Draft — awaiting owner approval.
+**Status:** Implemented (2026-11-30).
 **UI mockup (approved):** https://claude.ai/artifact/XEfktt1znrk51fr3ZaQRcK
 **Covers:** (1) A fourth Ôn tập mode, **Gõ câu**: translate an AI-written Vietnamese sentence built around a due word into English, with step-by-step hints and a limited "listen to the answer", graded locally against pre-generated accepted answers. (2) A small Gõ từ fix: the speaker after grading becomes a tappable button on phones.
 **Platform:** web only (`apps/web`).

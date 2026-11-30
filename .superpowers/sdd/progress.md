@@ -2534,3 +2534,9 @@ Plan: docs/superpowers/plans/2026-11-11-prep-continuity.md. Base 6b4ed2c, run on
 
 - Spec: `docs/superpowers/specs/2026-11-16-recall-typing-design.md`. Branch `feat/recall-typing`. Web only.
 - Complete: Task 1 recall logic (`recallHint.ts`: pattern/hints/live fill/compare/mask), Task 2 `RecallTypingCard`, Task 3 practice page wiring ( third "Gõ từ" chip, sentence-free pool, quality 5 only for clean, 3-group summary, "Ôn tập lại ngay" keeps Gõ từ; README + spec status).
+
+## 2026-11-30 — Gõ câu (sentence translation)
+
+- Spec: `docs/superpowers/specs/2026-11-30-sentence-typing-design.md`. Branch `feat/sentence-typing`. Web only.
+- Complete: Task 1 local grading/scoring (`sentenceGrade.ts`), Task 2 AI sentence generation (`sentenceGen.ts`), Task 3 Gõ từ replay button, Task 4 `SentenceTypingCard`, Task 5 `useSentenceQueue` (batches of 10, one retry, dropped ids retried once), fourth "Gõ câu" chip on the practice page (AI key + English only), summary with 3 columns, README + spec status.
+- `quality: null` (listens past the free 2) skips the SM-2 write; daily activity counts every graded sentence.
