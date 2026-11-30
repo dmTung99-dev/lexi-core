@@ -28,6 +28,7 @@ import { SENTENCE_BATCH } from "@/lib/sentenceGen";
 import { useSentenceQueue } from "@/lib/useSentenceQueue";
 import { hasAiKey } from "@/lib/interviewAi";
 import { synthesizeSpeech, toAudioDataUrl } from "@/lib/synthesizeSpeechClient";
+import { Spinner } from "@/components/shared/Spinner";
 
 type CefrLevel = VocabRecord["cefrLevel"];
 const CEFR_LEVELS: CefrLevel[] = ["a1", "a2", "b1", "b2", "c1", "c2"];
@@ -96,8 +97,31 @@ function SampleAudioButton({ text }: { text: string }) {
     }
   }
   return (
-    <button type="button" className="practice-result-listen" disabled={busy} onClick={() => void play()}>
-      Nghe câu mẫu
+    <button
+      type="button"
+      className="practice-result-listen"
+      aria-label="Nghe câu mẫu"
+      disabled={busy}
+      onClick={() => void play()}
+    >
+      {busy ? (
+        <Spinner />
+      ) : (
+        <svg
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M11 5L6 9H3v6h3l5 4z" />
+          <path d="M15.5 8.5a5 5 0 010 7" />
+        </svg>
+      )}
     </button>
   );
 }
@@ -142,6 +166,8 @@ function PracticePageContent() {
   const [practiceMode, setPracticeMode] = useState<PracticeMode>("flashcard");
   const aiRatioRef = useRef(0);
   const sentenceQueue = useSentenceQueue();
+  // The mode the running/finished session was started with (practiceMode is just the setup toggle).
+  const [sessionMode, setSessionMode] = useState<PracticeMode>("flashcard");
 
   useEffect(() => {
     exercisesRef.current = exercises;
@@ -197,6 +223,7 @@ function PracticePageContent() {
     setCurrentIndex(0);
     setSessionResults([]);
     sm2WrittenRef.current = false;
+    setSessionMode(practiceMode);
     setPhase("session");
     aiRatioRef.current = practiceMode === "flashcard" ? 0 : drawSessionAiRatio();
     const token = ++sessionTokenRef.current;
@@ -249,19 +276,20 @@ function PracticePageContent() {
     const filters: SessionWordFilters = { topicIds: selectedTopicIds, maxCefr, count: wordCount };
     const words = selectSessionWords(poolFor(records, mode), filters);
     if (words.length === 0) return;
+    if (mode === "sentence" && !settings) return;
     setSessionWords(words);
     setCurrentIndex(0);
     setSessionResults([]);
     sm2WrittenRef.current = false;
+    setSessionMode(mode);
     setPhase("session");
     if (mode === "sentence") {
-      if (!settings) return;
       const inSession = new Set(words.map((w) => w.id));
       const bank = records
-        .filter((r) => !inSession.has(r.id))
+        .filter((r) => r.inputType !== "sentence" && !inSession.has(r.id))
         .map((r) => r.headword)
         .slice(0, SENTENCE_BANK_MAX);
-      sentenceQueue.start(words, bank, settings);
+      sentenceQueue.start(words, bank, settings!);
       return;
     }
     aiRatioRef.current = mode !== "mixed" ? 0 : drawSessionAiRatio();
@@ -417,8 +445,8 @@ function PracticePageContent() {
           </p>
         )}
         <p className="practice-preview-count">
-          {previewWords.length} từ khớp bộ lọc hiện tại.
-          {practiceMode === "sentence" && <span> · câu do AI viết (dùng AI key của bạn)</span>}
+          {previewWords.length} từ khớp bộ lọc hiện tại
+          {practiceMode === "sentence" ? <span> · câu do AI viết (dùng AI key của bạn)</span> : "."}
         </p>
         <button className="btn-primary" onClick={() => handleStart()} disabled={previewWords.length === 0}>
           Bắt đầu
@@ -431,7 +459,7 @@ function PracticePageContent() {
     const { items, status } = sentenceQueue;
     const total = items.length > 0 ? items.length : Math.min(sessionWords.length, SENTENCE_BATCH);
     const item = items[currentIndex];
-    const pct = total === 0 ? 0 : Math.round((Math.min(currentIndex + 1, total) / total) * 100);
+    const pct = !item || total === 0 ? 0 : Math.round(((currentIndex + 1) / total) * 100);
     return (
       <div>
         <div className="practice-progress-row">
@@ -446,15 +474,18 @@ function PracticePageContent() {
         {item ? (
           <SentenceTypingCard key={`${item.mainWordId}:${currentIndex}`} item={item} onDone={handleSentenceDone} />
         ) : status === "error" ? (
-          <div className="pe-loading sentence-loading" role="alert">
+          <div className="sentence-loading" role="alert">
             <p className="sentence-loading-title">Không tạo được câu: {sentenceQueue.error}</p>
             <button type="button" className="btn-primary" onClick={() => sentenceQueue.retry()}>
               Thử lại
             </button>
           </div>
         ) : (
-          <div className="pe-loading sentence-loading" role="status">
-            <p className="sentence-loading-title">AI đang viết câu cho bạn…</p>
+          <div className="sentence-loading">
+            <Spinner />
+            <p className="sentence-loading-title" role="status">
+              AI đang viết câu cho bạn…
+            </p>
             <p className="sentence-loading-sub">
               Mỗi câu xoay quanh một từ đang đến hạn ôn trong Ngân hàng. Trong lúc bạn làm câu này, các câu sau được
               viết sẵn nên sẽ không phải chờ nữa.
@@ -497,12 +528,12 @@ function PracticePageContent() {
     );
   }
 
-  const isSentence = sessionResults.some((r) => r.sentence !== undefined);
+  const isSentence = sessionMode === "sentence";
   const isRecall = sessionResults.some((r) => r.outcome !== undefined);
   const sentenceGroups = [
-    { title: "Đạt", note: "Giãn lịch ôn như bình thường", className: "practice-result-item-ok", label: "pass" },
-    { title: "Đúng nhờ gợi ý", note: "Có thể ôn lại sớm", className: "practice-result-item-hint", label: "hinted" },
-    { title: "Chưa đạt / bỏ qua", note: "Sẽ quay lại ôn sớm", className: "practice-result-item-no", label: "fail" },
+    { title: "Đạt", className: "practice-result-item-ok", label: "pass" },
+    { title: "Đúng nhờ gợi ý", className: "practice-result-item-hint", label: "hinted" },
+    { title: "Chưa đạt / bỏ qua", className: "practice-result-item-no", label: "fail" },
   ].map((g) => ({ ...g, items: sessionResults.filter((r) => r.sentence?.label === g.label) }));
   const sentencePass = sentenceGroups[0].items.length;
   const sentenceHinted = sentenceGroups[1].items.length;
@@ -550,7 +581,9 @@ function PracticePageContent() {
   const correctCount = sessionResults.filter((r) => r.quality === 5).length;
   const totalCount = sessionResults.length;
   const percent = isSentence
-    ? Math.round(((sentencePass + sentenceHinted) / totalCount) * 100)
+    ? totalCount === 0
+      ? 0
+      : Math.round(((sentencePass + sentenceHinted) / totalCount) * 100)
     : totalCount === 0
       ? 0
       : Math.round((correctCount / totalCount) * 100);
@@ -570,9 +603,11 @@ function PracticePageContent() {
             <p className="practice-result-sub">
               Đúng {sentencePass + sentenceHinted} / {totalCount} câu · {sentencePass} tự làm, {sentenceHinted} nhờ gợi ý
             </p>
-            {sentenceQueue.error && (
+            {(sentenceQueue.error || totalCount === 0) && (
               <p className="practice-mode-note" role="status">
-                Không tạo thêm được câu nên phiên kết thúc sớm.
+                {totalCount === 0
+                  ? "Không tạo được câu nào cho phiên này."
+                  : "Không tạo thêm được câu nên phiên kết thúc sớm."}
               </p>
             )}
           </div>
@@ -612,7 +647,6 @@ function PracticePageContent() {
                 <h3 className="practice-result-group-title">{g.title}</h3>
                 <span className="practice-result-col-count">{g.items.length}</span>
               </header>
-              <p className="practice-result-col-note">{g.note}</p>
               <ul className="practice-result-col-list">
                 {g.items.map((result) => {
                   const record = sessionWords.find((w) => w.id === result.vocabRecordId);
@@ -626,8 +660,8 @@ function PracticePageContent() {
                           {sentence.vi}
                         </span>
                         {tags && <span className="practice-result-tags">{tags}</span>}
-                        <SampleAudioButton text={sentence.answer} />
                       </div>
+                      <SampleAudioButton text={sentence.answer} />
                     </li>
                   );
                 })}

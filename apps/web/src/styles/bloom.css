@@ -2163,19 +2163,38 @@ button.btn-primary:disabled {
 
 /* Gõ câu: loading card + summary rows. */
 .sentence-loading {
+  box-sizing: border-box;
   max-width: 460px;
   margin: 0 auto;
+  padding: 32px 40px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  color: var(--accent);
+  font-size: calc(36px * var(--type-scale));
+}
+
+.sentence-loading .spinner {
+  border-width: 4px;
 }
 
 .sentence-loading-title {
-  margin: 0 0 8px;
+  margin: 0;
   color: var(--ink);
-  font-weight: 700;
-  font-size: calc(17px * var(--type-scale));
+  font-weight: 600;
+  font-size: calc(18px * var(--type-scale));
+  text-align: center;
 }
 
 .sentence-loading-sub {
   margin: 0;
+  color: var(--ink-soft);
+  text-align: center;
   font-size: max(var(--type-min), calc(14px * var(--type-scale)));
 }
 
@@ -2193,15 +2212,17 @@ button.btn-primary:disabled {
 }
 
 .practice-result-listen {
-  align-self: flex-start;
-  margin-top: 4px;
-  min-height: 44px;
-  padding: 0 4px;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   border: 0;
-  background: none;
+  border-radius: 999px;
+  background: transparent;
   color: var(--accent);
-  font: inherit;
-  font-size: max(var(--type-min), calc(13px * var(--type-scale)));
+  font-size: calc(18px * var(--type-scale));
   cursor: pointer;
 }
 

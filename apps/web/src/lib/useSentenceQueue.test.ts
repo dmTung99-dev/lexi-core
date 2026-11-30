@@ -53,13 +53,25 @@ describe("useSentenceQueue", () => {
     const { result } = renderHook(() => useSentenceQueue());
     act(() => result.current.start(words(12), [], DEFAULT_SETTINGS));
     await waitFor(() => expect(result.current.done).toBe(true));
-    // batch 1: 10 words (2 dropped); batch 2: words 11, 12 + retried 2 (dropped again, skipped)
+    // batch 1: 10 words (2 dropped); batch 2: retried 2 first (dropped again, skipped), then 11, 12
     expect(gen.mock.calls.map((c) => c[1].map((w) => w.id))).toEqual([
       ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"],
-      ["11", "12", "2"],
+      ["2", "11", "12"],
     ]);
     expect(result.current.items.map((i) => i.mainWordId)).not.toContain("2");
     expect(result.current.items).toHaveLength(11);
+  });
+
+  it("puts a dropped word in the very next batch (23 words)", async () => {
+    gen.mockImplementation(async (_s, ws) => okBatch(ws, ws[0].id === "1" ? ["3"] : []));
+    const { result } = renderHook(() => useSentenceQueue());
+    act(() => result.current.start(words(23), [], DEFAULT_SETTINGS));
+    await waitFor(() => expect(result.current.done).toBe(true));
+    const batches = gen.mock.calls.map((c) => c[1].map((w) => w.id));
+    expect(batches[1]).toContain("3");
+    expect(batches[1][0]).toBe("3");
+    expect(batches[1]).toHaveLength(10);
+    expect(result.current.items).toHaveLength(23);
   });
 
   it("retries a failing background batch once, then stops with done", async () => {

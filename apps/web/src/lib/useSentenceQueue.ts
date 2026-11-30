@@ -73,12 +73,15 @@ export function useSentenceQueue(): {
         return;
       }
       ctx.first = false;
+      // Dropped words get one more try, at the front so they land in the NEXT batch.
+      const retry: VocabRecord[] = [];
       for (const id of result.dropped) {
         if (ctx.retriedDropped.has(id)) continue;
         ctx.retriedDropped.add(id);
         const w = chunk.find((c) => c.id === id);
-        if (w) ctx.queue.push(w);
+        if (w) retry.push(w);
       }
+      ctx.queue.unshift(...retry);
       setItems((prev) => [...prev, ...result!.items]);
       setStatus("ready");
     }

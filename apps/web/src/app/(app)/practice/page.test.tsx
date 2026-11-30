@@ -866,7 +866,7 @@ describe("PracticePage (Gõ câu sentence mode)", () => {
     await openSetup([...recs(), makeRecord({ id: "9", inputType: "sentence" })]);
     fireEvent.click(screen.getByRole("button", { name: "Gõ câu" }));
     expect(screen.getByRole("button", { name: "Gõ câu" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByText("3 từ khớp bộ lọc hiện tại.")).toBeInTheDocument();
+    expect(screen.getByText("3 từ khớp bộ lọc hiện tại")).toBeInTheDocument();
     expect(screen.getByText(/Dịch câu tiếng Việt sang tiếng Anh/)).toBeInTheDocument();
   });
 
@@ -876,6 +876,8 @@ describe("PracticePage (Gõ câu sentence mode)", () => {
     await openSetup(recs());
     await startSentence();
     expect(screen.getByText("AI đang viết câu cho bạn…")).toBeInTheDocument();
+    expect(document.querySelector(".practice-progress-fill")).toHaveStyle({ width: "0%" });
+    expect(document.querySelector(".sentence-loading .spinner")).not.toBeNull();
     expect(await screen.findByTestId("stub-card")).toHaveTextContent("alpha");
     expect(screen.getByText("Câu 1 / 3")).toBeInTheDocument();
     expect(screen.getByText("Ôn tập · Gõ câu")).toBeInTheDocument();
@@ -888,10 +890,18 @@ describe("PracticePage (Gõ câu sentence mode)", () => {
   it("passes other bank headwords (not in the session) to the generator", async () => {
     useSettings(withKey());
     allOk();
-    await openSetup([...recs(), makeRecord({ id: "4", headword: "delta", inputType: "sentence" })]);
-    await startSentence();
+    await openSetup([
+      ...recs(),
+      makeRecord({ id: "4", headword: "delta" }),
+      makeRecord({ id: "5", headword: "a whole saved sentence", inputType: "sentence" }),
+    ]);
+    // all 4 words are in the session; the saved sentence must not reach the bank
+    fireEvent.click(screen.getByRole("button", { name: "Gõ câu" }));
+    fireEvent.click(screen.getByRole("button", { name: "Bắt đầu" }));
     await screen.findByTestId("stub-card");
-    expect(vi.mocked(generateSentenceBatch).mock.calls[0][2]).toEqual(["delta"]);
+    const call = vi.mocked(generateSentenceBatch).mock.calls[0];
+    expect(call[1]).toHaveLength(4);
+    expect(call[2]).toEqual([]);
   });
 
   it("shows the loading card again when the learner is ahead of the queue", async () => {
@@ -1004,6 +1014,25 @@ describe("PracticePage (Gõ câu sentence mode)", () => {
     expect(await screen.findByText("Kết quả Gõ câu")).toBeInTheDocument();
     expect(screen.getByText(/Không tạo thêm được câu/)).toBeInTheDocument();
     expect(screen.getByText("Đúng 1 / 1 câu · 1 tự làm, 0 nhờ gợi ý")).toBeInTheDocument();
+  });
+
+  it("a session with no generated sentences still shows the Gõ câu summary and restarts Gõ câu", async () => {
+    useSettings(withKey());
+    vi.mocked(generateSentenceBatch).mockResolvedValue({ items: [], dropped: ["1"] });
+    await openSetup(recs().slice(0, 1));
+    await startSentence();
+    expect(await screen.findByText("Kết quả Gõ câu")).toBeInTheDocument();
+    expect(screen.getByText("Không tạo được câu nào cho phiên này.")).toBeInTheDocument();
+    click("Ôn tập lại ngay (Gõ câu)");
+    await waitFor(() => expect(generateSentenceBatch).toHaveBeenCalledTimes(4));
+  });
+
+  it("setup preview has no stray period before the Gõ câu suffix", async () => {
+    useSettings(withKey());
+    await openSetup(recs());
+    fireEvent.click(screen.getByRole("button", { name: "Gõ câu" }));
+    expect(screen.getByText("3 từ khớp bộ lọc hiện tại")).toBeInTheDocument();
+    expect(screen.getByText("· câu do AI viết (dùng AI key của bạn)")).toBeInTheDocument();
   });
 
   it('"Ôn tập lại ngay (Gõ câu)" restarts with new sentences', async () => {
