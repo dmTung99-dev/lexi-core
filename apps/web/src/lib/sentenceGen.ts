@@ -29,7 +29,7 @@ export function buildSentencePrompt(words: VocabRecord[], bankHeadwords: string[
   const list = words
     .map((w) => {
       const ex = w.examples.slice(0, 2).map(oneLine).join(" | ");
-      return `- id: ${w.id} | headword: ${oneLine(w.headword)} | meaning: ${oneLine(w.meaning)} | CEFR: ${w.cefrLevel.toUpperCase()}${ex ? ` | examples: ${ex}` : ""}`;
+      return `- id: ${oneLine(w.id)} | headword: ${oneLine(w.headword)} | meaning: ${oneLine(w.meaning)} | CEFR: ${w.cefrLevel.toUpperCase()}${ex ? ` | examples: ${ex}` : ""}`;
     })
     .join("\n");
   return `You write Vietnamese-to-English translation exercises for a Vietnamese learner of English. For EACH main word below, write ONE independent exercise sentence.
