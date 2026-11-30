@@ -244,6 +244,17 @@ describe("RecallTypingCard", () => {
     expect(audio.currentTime).toBe(0);
   });
 
+  it("the replay button is disabled when the audio failed to load", async () => {
+    mockUrl.mockRejectedValue(new Error("x"));
+    await setup();
+    type("behind schedule");
+    enter();
+    const btn = screen.getByRole("button", { name: "Nghe lại phát âm" }) as HTMLButtonElement;
+    expect(btn.disabled).toBe(true);
+    fireEvent.click(btn);
+    expect(StubAudio.instances.every((i) => i.play.mock.calls.length === 0)).toBe(true);
+  });
+
   it("typed letters fill the pattern", async () => {
     await setup();
     type("beh");

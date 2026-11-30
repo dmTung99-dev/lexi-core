@@ -124,6 +124,19 @@ export function RecallTypingCard({ record, onDone }: RecallTypingCardProps) {
     inputRef.current?.focus();
   }
 
+  const replayButton = (
+    <button
+      type="button"
+      className="recall-replay"
+      aria-label="Nghe lại phát âm"
+      disabled={!canReplay}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={handleTab}
+    >
+      <SpeakerIcon />
+    </button>
+  );
+
   const { slots, overflow } = fillSlots(record.headword, revealed, typed);
   // Group letter slots per word part so lines wrap only at separators.
   const parts: Array<{ sep: boolean; items: typeof slots }> = [];
@@ -161,16 +174,7 @@ export function RecallTypingCard({ record, onDone }: RecallTypingCardProps) {
         <div className="recall-reveal recall-reveal-ok">
           <span className="recall-answer-word">{record.headword}</span>
           {record.ipa && <span className="recall-answer-ipa">{record.ipa}</span>}
-          <button
-            type="button"
-            className="recall-replay"
-            aria-label="Nghe lại phát âm"
-            disabled={!canReplay}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={handleTab}
-          >
-            <SpeakerIcon />
-          </button>
+          {replayButton}
         </div>
       ) : showAnswer ? (
         <div className="recall-answer">
@@ -178,16 +182,7 @@ export function RecallTypingCard({ record, onDone }: RecallTypingCardProps) {
           <div className="recall-reveal">
             <span className="recall-answer-word">{record.headword}</span>
             {record.ipa && <span className="recall-answer-ipa">{record.ipa}</span>}
-            <button
-                type="button"
-                className="recall-replay"
-                aria-label="Nghe lại phát âm"
-                disabled={!canReplay}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={handleTab}
-              >
-                <SpeakerIcon />
-              </button>
+            {replayButton}
           </div>
         </div>
       ) : (
