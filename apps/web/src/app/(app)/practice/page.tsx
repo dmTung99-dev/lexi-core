@@ -84,12 +84,16 @@ function sentenceTags(s: NonNullable<SessionGradeResult["sentence"]>): string {
 
 function SampleAudioButton({ text }: { text: string }) {
   const [busy, setBusy] = useState(false);
+  const urlRef = useRef<string | null>(null);
   async function play() {
     if (busy) return;
     setBusy(true);
     try {
-      const { audioBase64 } = await synthesizeSpeech({ text, language: "en", voice: "female1" });
-      await new Audio(toAudioDataUrl(audioBase64)).play();
+      if (!urlRef.current) {
+        const { audioBase64 } = await synthesizeSpeech({ text, language: "en", voice: "female1" });
+        urlRef.current = toAudioDataUrl(audioBase64);
+      }
+      await new Audio(urlRef.current).play();
     } catch {
       // best-effort, like the other pronunciation buttons
     } finally {
@@ -285,10 +289,15 @@ function PracticePageContent() {
     setPhase("session");
     if (mode === "sentence") {
       const inSession = new Set(words.map((w) => w.id));
-      const bank = records
+      const bankPool = records
         .filter((r) => r.inputType !== "sentence" && !inSession.has(r.id))
-        .map((r) => r.headword)
-        .slice(0, SENTENCE_BANK_MAX);
+        .map((r) => r.headword);
+      // Fisher-Yates so different bank words get woven in across sessions.
+      for (let i = bankPool.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [bankPool[i], bankPool[j]] = [bankPool[j], bankPool[i]];
+      }
+      const bank = bankPool.slice(0, SENTENCE_BANK_MAX);
       sentenceQueue.start(words, bank, settings!);
       return;
     }

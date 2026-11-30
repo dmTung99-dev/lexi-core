@@ -47,41 +47,46 @@ export interface SentenceGrade {
   missingMainWord: boolean;
 }
 
-const CONTRACTIONS: Record<string, string> = {
-  "don't": "do not",
-  "doesn't": "does not",
-  "didn't": "did not",
-  "isn't": "is not",
-  "aren't": "are not",
-  "wasn't": "was not",
-  "weren't": "were not",
+const SPECIAL_CONTRACTIONS: Record<string, string> = {
   "can't": "cannot",
   "won't": "will not",
-  "it's": "it is",
-  "that's": "that is",
-  "there's": "there is",
+  "shan't": "shall not",
+  "let's": "let us",
   "i'm": "i am",
-  "we're": "we are",
-  "they're": "they are",
-  "you're": "you are",
-  "i've": "i have",
-  "we've": "we have",
-  "they've": "they have",
-  "i'll": "i will",
-  "we'll": "we will",
-  "they'll": "they will",
 };
+const SUFFIX_FULL: Record<string, string> = {
+  ll: "will",
+  d: "would",
+  ve: "have",
+  re: "are",
+};
+
+function expandContraction(t: string): string {
+  const special = SPECIAL_CONTRACTIONS[t];
+  if (special) return special;
+  let m = /^(.+)n't$/.exec(t);
+  if (m) return `${m[1]} not`;
+  // 's only after a pronoun / wh-word, so possessives ("project's") stay intact.
+  m = /^(he|she|it|that|there|here|what|who|where|how)'s$/.exec(t);
+  if (m) return `${m[1]} is`;
+  m = /^(.+)'(ll|d|ve|re)$/.exec(t);
+  if (m) return `${m[1]} ${SUFFIX_FULL[m[2]]}`;
+  return t;
+}
 
 /** Normalised words for one whitespace-separated raw token (may be 0, 1 or 2+). */
 function normToken(raw: string): string[] {
   let t = raw
     .normalize("NFC")
     .toLowerCase()
-    .replace(/’/g, "'")
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
     .replace(/[–—]/g, "-")
     .replace(/,/g, "")
-    .replace(/[.?!]+$/, "");
-  t = CONTRACTIONS[t] ?? t;
+    .replace(/^["']+|["']+$/g, "")
+    .replace(/[.?!]+$/, "")
+    .replace(/["']+$/, "");
+  t = expandContraction(t);
   return t.split(/\s+/).filter(Boolean);
 }
 

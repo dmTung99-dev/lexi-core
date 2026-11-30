@@ -77,3 +77,38 @@ describe("scoreSentence", () => {
     expect(scoreSentence(o("skipped", [], 0))).toEqual({ quality: 1, label: "fail" });
   });
 });
+
+describe("normalizeSentence contractions and quotes", () => {
+  const eq = (a: string, b: string) => expect(normalizeSentence(a)).toBe(normalizeSentence(b));
+  it("expands 's after pronouns and wh-words", () => {
+    eq("She's happy", "She is happy");
+    eq("What's this", "What is this");
+    eq("Where's he", "Where is he");
+  });
+  it("expands general n't", () => {
+    eq("He couldn't come", "He could not come");
+    eq("They haven't left", "They have not left");
+    eq("I can't go", "I cannot go");
+    eq("I won't go", "I will not go");
+    eq("We shan't go", "We shall not go");
+  });
+  it("expands 'd 'll 've 're 'm symmetrically", () => {
+    eq("They'd left", "They would left");
+    eq("The dogs'll bark", "The dogs will bark");
+    eq("We've gone", "We have gone");
+    eq("You're late", "You are late");
+    eq("I'm here", "I am here");
+  });
+  it("expands let's", () => eq("Let's go", "Let us go"));
+  it("leaves possessives and o'clock alone", () => {
+    expect(normalizeSentence("the project's deadline")).toBe("the project's deadline");
+    expect(normalizeSentence("at 5 o'clock")).toBe("at 5 o'clock");
+  });
+  it("maps curly quotes and strips quotes around tokens", () => {
+    eq("She’s happy", "She is happy");
+    expect(normalizeSentence("happy.\"")).toBe("happy");
+    expect(normalizeSentence("\"Happy\"")).toBe("happy");
+    expect(normalizeSentence("“Happy.”")).toBe("happy");
+    expect(normalizeSentence("‘happy’")).toBe("happy");
+  });
+});

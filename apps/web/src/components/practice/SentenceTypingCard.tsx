@@ -38,7 +38,7 @@ function highlightWord(
 ): ReactNode {
   const w = word.trim();
   if (!w) return text;
-  const parts = text.split(new RegExp(`(${escapeRe(w)})`, "i"));
+  const parts = text.split(new RegExp(`(?<![\\p{L}\\p{N}])(${escapeRe(w)})(?![\\p{L}\\p{N}])`, "iu"));
   return parts.map((p, i) =>
     i % 2 === 1 ? (
       <span key={i} className={className}>
@@ -366,14 +366,14 @@ export function SentenceTypingCard({ item, onDone }: SentenceTypingCardProps) {
             autoFocus
             onKeyDown={(e) => keyDown(e)}
           />
-          {(correct || input.trim() !== "") && grade && (
+          {grade && (
             <div
               role="status"
               aria-live="polite"
               className={`sentence-verdict ${correct ? (hinted ? "sentence-verdict-hint" : "sentence-verdict-ok") : "sentence-verdict-bad"}`}
             >
               <span className="sentence-verdict-text">
-                {correct ? (
+                {!correct && input.trim() === "" ? null : correct ? (
                   highlightWord(
                     input.trim(),
                     item.mainWord,
@@ -392,16 +392,13 @@ export function SentenceTypingCard({ item, onDone }: SentenceTypingCardProps) {
                   ? hinted
                     ? "✓ Đúng nhờ gợi ý"
                     : "✓ Đạt"
-                  : "✗ Chưa đạt"}
+                  : input.trim() === ""
+                    ? "Bỏ qua"
+                    : "✗ Chưa đạt"}
               </span>
             </div>
           )}
 
-          {!correct && input.trim() === "" && (
-            <span className="sentence-sr" role="status" aria-live="polite">
-              Đã bỏ qua
-            </span>
-          )}
           {correct && !hinted && (
             <p className="sentence-line">
               Đúng nghĩa và dùng đúng từ đang ôn <b>{item.mainWord}</b> — không
@@ -426,7 +423,7 @@ export function SentenceTypingCard({ item, onDone }: SentenceTypingCardProps) {
           )}
           {!correct && grade && (
             <ul className="sentence-notes">
-              {grade.missingMainWord && (
+              {grade.missingMainWord && input.trim() !== "" && (
                 <li>
                   <b className="sentence-note-bad">Chưa dùng từ đang ôn</b> —
                   câu này cần <b>{item.mainWord}</b>.
@@ -474,6 +471,9 @@ export function SentenceTypingCard({ item, onDone }: SentenceTypingCardProps) {
                 : "Enter: sang câu tiếp · Tab hoặc chạm loa: nghe câu mẫu (nghe lại không giới hạn, không tính)"}
             </span>
           </div>
+          {audioState === "failed" && (
+            <p className="sentence-audio-fail">Không tải được âm thanh</p>
+          )}
         </>
       )}
 
@@ -518,6 +518,9 @@ export function SentenceTypingCard({ item, onDone }: SentenceTypingCardProps) {
               Bỏ qua
             </button>
           </div>
+          {audioState === "failed" && (
+            <p className="sentence-audio-fail">Không tải được âm thanh</p>
+          )}
           {overFree && (
             <p className="sentence-notice">
               Đã nghe {SENTENCE_FREE_LISTENS}/{SENTENCE_FREE_LISTENS} lần. Nghe

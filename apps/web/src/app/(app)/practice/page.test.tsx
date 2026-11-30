@@ -904,6 +904,47 @@ describe("PracticePage (Gõ câu sentence mode)", () => {
     expect(call[2]).toEqual([]);
   });
 
+  it("shuffles the woven-in bank before capping it at 30", async () => {
+    useSettings(withKey());
+    allOk();
+    const extra = Array.from({ length: 40 }, (_, i) => makeRecord({ id: `x${i}`, headword: `bank${i}` }));
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    await openSetup([...recs().slice(0, 1), ...extra]);
+    fireEvent.click(screen.getByRole("button", { name: "Gõ câu" }));
+    // keep the session to one word so the rest are all bank candidates
+    fireEvent.click(screen.getByRole("button", { name: "Bắt đầu" }));
+    await screen.findByTestId("stub-card");
+    const call = vi.mocked(generateSentenceBatch).mock.calls[0];
+    const bank = call[2] as string[];
+    const inSession = new Set((call[1] as { headword: string }[]).map((w) => w.headword));
+    const unshuffled = [...recs().slice(0, 1), ...extra].map((r) => r.headword).filter((h) => !inSession.has(h)).slice(0, 30);
+    expect(bank).toHaveLength(30);
+    expect(bank).not.toEqual(unshuffled);
+    vi.mocked(Math.random).mockRestore();
+  });
+
+  it("summary Nghe câu mẫu synthesizes once for repeated taps", async () => {
+    class StubAudio {
+      play = vi.fn().mockResolvedValue(undefined);
+    }
+    vi.stubGlobal("Audio", StubAudio);
+    vi.mocked(synthesizeSpeech).mockClear();
+    vi.mocked(synthesizeSpeech).mockResolvedValue({ audioBase64: "QUJD" });
+    useSettings(withKey());
+    allOk();
+    await openSetup(recs().slice(0, 1));
+    await startSentence();
+    await screen.findByTestId("stub-card");
+    click("stub-pass");
+    const btn = await screen.findByRole("button", { name: "Nghe câu mẫu" });
+    fireEvent.click(btn);
+    await waitFor(() => expect(btn).not.toBeDisabled());
+    fireEvent.click(btn);
+    await waitFor(() => expect(btn).not.toBeDisabled());
+    expect(synthesizeSpeech).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
+  });
+
   it("shows the loading card again when the learner is ahead of the queue", async () => {
     useSettings(withKey());
     let release!: () => void;

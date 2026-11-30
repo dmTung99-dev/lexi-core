@@ -322,4 +322,30 @@ describe("SentenceTypingCard", () => {
     expect(screen.queryByText("✓ Đạt")).toBeNull();
     expect(box().readOnly).toBe(false);
   });
+
+  it("skip shows a Bỏ qua badge and no missing-main-word line", async () => {
+    await setup();
+    await click("Bỏ qua");
+    expect(screen.getByText("Bỏ qua").className).toContain("sentence-verdict-badge");
+    expect(screen.queryByText(/Chưa dùng từ đang ôn/)).toBeNull();
+  });
+
+  it("highlights the main word as a whole word only", async () => {
+    await setup({ ...makeItem(), mainWord: "art", answer: "I start the art class." });
+    type("I start the art class.");
+    enter();
+    const marks = document.querySelectorAll(".sentence-tok-main");
+    // learner verdict line + model line, each highlighting only the whole word
+    expect(marks).toHaveLength(2);
+    marks.forEach((m) => expect(m.textContent).toBe("art"));
+  });
+
+  it("shows an audio-failed line before and after grading", async () => {
+    mockTts.mockReset();
+    mockTts.mockRejectedValue(new Error("x"));
+    await setup();
+    expect(screen.getByText("Không tải được âm thanh")).toBeTruthy();
+    await click("Bỏ qua");
+    expect(screen.getByText("Không tải được âm thanh")).toBeTruthy();
+  });
 });

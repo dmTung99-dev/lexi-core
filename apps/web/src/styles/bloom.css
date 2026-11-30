@@ -1739,6 +1739,12 @@ button.btn-primary:disabled {
   color: var(--ink-faint);
 }
 
+.sentence-audio-fail {
+  margin: 0;
+  font-size: max(var(--type-min), calc(13px * var(--type-scale)));
+  color: var(--ink-soft);
+}
+
 .sentence-verdict {
   display: flex;
   align-items: center;
